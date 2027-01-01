@@ -189,6 +189,58 @@ def test_contraction_and_existing_negations():
     assert sentiment("खुश नहीं")[0] < 0
 
 
+def test_a_no_that_answers_a_question_does_not_turn_the_feeling_around():
+    from hikari_core.mood import infer_emotion
+
+    # A "no" before a comma or a full stop answers something; it isn't a negation of the words after it (issue #199).
+    assert sentiment("No, I love it")[0] > 0
+    assert sentiment("No, that's great")[0] > 0
+    assert sentiment("nahi, mast hai")[0] > 0
+    assert sentiment("No, I'm sad")[0] < 0
+    assert sentiment("oh no, sorry")[0] < 0
+    assert sentiment("No. I love it")[0] > 0  # the end of a sentence closes it just like a comma
+    assert infer_emotion("No, I love it")[0] in ("joy", "fun")
+    assert infer_emotion("No, I'm sad")[0] == "sorrow"
+    assert infer_emotion("oh no, sorry")[0] == "sorrow"
+
+
+def test_no_thanks_is_a_phrase_of_its_own():
+    assert sentiment("no thanks") is None  # a polite decline carries no feeling either way
+    assert sentiment("no thank you") is None
+    assert sentiment("he said no thanks and left") is None
+    assert sentiment("No, thank you")[0] > 0  # after a comma it's the gratitude that's left
+    assert sentiment("no thanks, I'm sad")[0] < 0  # the rest of the message still counts
+    # the decline's "no" is spent on the offer: it doesn't reach forward …
+    assert sentiment("no thanks happy with what I have")[0] > 0
+    # … but it still negates a feeling in front of it
+    assert sentiment("khush nahi thanks")[0] < 0
+    assert sentiment("खुश नहीं धन्यवाद")[0] < 0
+
+
+def test_a_line_break_is_a_space_not_the_end_of_a_thought():
+    from hikari_core.mood import infer_emotion
+
+    assert sentiment("not\nhappy")[0] < 0  # a wrapped line still reads as "not happy"
+    assert sentiment("I don't\nlove this")[0] < 0
+    assert sentiment("No,\nI love it")[0] > 0  # a comma before the break still closes the clause
+    assert infer_emotion("not\nhappy")[0] == "sorrow"
+    # a trailing-off "…" is a pause, not the end of the clause
+    assert sentiment("not... happy")[0] < 0
+    assert sentiment("I'm not… happy")[0] < 0
+    assert sentiment("No. I love it")[0] > 0  # a full stop does close it
+
+
+def test_her_mood_agrees_with_the_words_after_the_fix():
+    m, _ = engine()
+    m.heard("mao", "No, I love it")
+    assert not m.user_down["mao"] and m.get("mao").valence > 0.25
+    m, _ = engine()
+    m.heard("mao", "No, I'm sad")
+    assert m.user_down["mao"] and m.get("mao").valence < 0.25
+    m, _ = engine()
+    assert m.heard("mao", "nahi, mast hai").valence > 0.25
+
+
 def test_reply_without_cues_still_shows_an_emotion_and_no_emoji(assert_valid):
     from hikari_core.server import create_app
 
